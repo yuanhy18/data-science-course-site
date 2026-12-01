@@ -543,11 +543,58 @@ body.map-mode .app{padding-bottom:0}
   .naturePanel{padding:10px 8px 8px;border-radius:18px}
   .ntCatLabel{font-size:11px}
 }
+<style>
+/* ---------- auth gate ---------- */
+.authGate{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;
+  background:radial-gradient(circle at 20% 10%,#1c3f66,#0b1a2b 60%,#07111c);color:#e8f1fb}
+.authGate.hide{display:none}
+.authCard{width:100%;max-width:380px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);
+  border-radius:20px;padding:30px 26px;backdrop-filter:blur(14px);box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.authCard .gLogo{width:46px;height:46px;border-radius:13px;background:linear-gradient(135deg,#58a6ff,#2f6fed);
+  display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;margin-bottom:14px}
+.authCard h2{font-size:21px;margin-bottom:6px}
+.authCard .gSub{font-size:12.5px;color:#9fb3c8;line-height:1.6;margin-bottom:20px}
+.authCard label{display:block;font-size:12px;color:#9fb3c8;margin:12px 0 6px}
+.authCard input{width:100%;height:42px;border-radius:10px;border:1px solid rgba(255,255,255,.18);
+  background:rgba(255,255,255,.07);color:#fff;padding:0 12px;font-size:14px;outline:none}
+.authCard input:focus{border-color:#58a6ff}
+.authCard .gBtn{width:100%;height:44px;margin-top:20px;border:0;border-radius:10px;font-size:15px;font-weight:700;
+  color:#fff;background:linear-gradient(135deg,#3b82f6,#2563eb);cursor:pointer}
+.authCard .gBtn:disabled{opacity:.6;cursor:default}
+.authCard .gErr{min-height:18px;margin-top:10px;font-size:12px;color:#ff9b9b}
+.authCard .gTip{margin-top:14px;font-size:11.5px;color:#8096ab;line-height:1.6}
+.gHidden{display:none!important}
 </style>
 <link rel="stylesheet" href="../assets/portal-return.css?v=20261129-6">
 </head>
 <body>
-<div class="app">
+<div class="authGate" id="authGate">
+  <div class="authCard">
+    <div class="gLogo">数</div>
+    <div id="gateStep1">
+      <h2>课程探索 · 登录</h2>
+      <p class="gSub">使用课程学号登录，个人资料与学习进度将自动保存到云端，换设备可继续。</p>
+      <label>学号</label>
+      <input id="gateSid" autocomplete="username" inputmode="numeric" placeholder="如 2025000001">
+      <label>密码</label>
+      <input id="gatePwd" type="password" autocomplete="current-password" placeholder="请输入密码">
+      <div class="gErr" id="gateErr"></div>
+      <button class="gBtn" id="gateBtn" onclick="doLogin()">登录</button>
+      <div class="gTip">账号由任课教师统一开通，初始密码请向教师获取。</div>
+    </div>
+    <div id="gateStep2" class="gHidden">
+      <h2>首次登录 · 修改密码</h2>
+      <p class="gSub">为保障账号安全，请设置一个新密码（至少 8 位）。</p>
+      <label>新密码</label>
+      <input id="gateNewPwd" type="password" autocomplete="new-password" placeholder="至少 8 位">
+      <label>确认新密码</label>
+      <input id="gateNewPwd2" type="password" autocomplete="new-password" placeholder="再次输入">
+      <div class="gErr" id="gateErr2"></div>
+      <button class="gBtn" id="gateBtn2" onclick="doFirstPwd()">保存并进入</button>
+    </div>
+  </div>
+</div>
+<div class="app" id="appRoot">
   <header class="topbar">
     <a class="portal-return portal-return--student" href="../" aria-label="返回数海探真总首页"><i aria-hidden="true">←</i><span>返回数海探真</span></a>
     <div class="brand">
@@ -594,7 +641,6 @@ const COURSE = QUESTIONS;
 const BANK_CHAPTERS = {"课程同步": CHAPTERS};
 const QMAP = Object.fromEntries(QUESTIONS.map(q=>[q.id,q]));
 const POINT_MAP = Object.fromEntries(POINTS.map(p=>[p.id,p]));
-const KEY = "dsh_course_225_v1";
 
 /* Mermaid 图谱仅使用简称，不新增/合并知识点，也不参与任何进度统计 */
 const GRAPH_CAT_SHORT = {
@@ -680,36 +726,66 @@ const GRAPH_POINT_SHORT = {
 };
 let graphExpanded = false;
 
-let saved = {};
-try { saved = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch(e) {}
-const seedAnswered = QUESTIONS.slice(0,135).map(q=>q.id);
-const seedCorrect = QUESTIONS.slice(0,120).map(q=>q.id);
+const API_BASE = "https://124.221.169.198";
+const AUTH = { user: null };
+
+function api(path, method, body){
+  const opt = { method: method || "GET", credentials: "include" };
+  if(body !== undefined){ opt.headers = {"Content-Type":"application/json"}; opt.body = JSON.stringify(body); }
+  return fetch(API_BASE + path, opt);
+}
+async function apiJson(path, method, body){
+  const r = await api(path, method, body);
+  let d = {};
+  try { d = await r.json(); } catch(e) {}
+  if(!r.ok) throw new Error(d.detail || ("请求失败（" + r.status + "）"));
+  return d;
+}
 
 const state = {
   tab: "home", screen: "tab", bank: "课程同步", treeQuery:"", treeFilter:"all", treePoint:null, treeLabelsAll:false,
-  answered: new Set(saved.answered !== undefined ? saved.answered : seedAnswered),
-  correct: new Set(saved.correct !== undefined ? saved.correct : seedCorrect),
-  weekly: saved.weekly || [3,4,2,5,3,2,1],
-  streak: saved.streak || 5,
-  today: saved.date === new Date().toDateString() ? (saved.today || 0) : 6,
-  goal: saved.goal || 10,
-  visitedPoints: new Set(saved.visitedPoints || []),
-  profile: saved.profile || {
-    name:"姚同学", sid:"2026xxxxxx", major:"数据科学与大数据技术",
-    email:"student@example.com", phone:"138****0000", avatar:"姚"
-  }
+  answered: new Set(),
+  correct: new Set(),
+  weekly: [0,0,0,0,0,0,0],
+  streak: 0,
+  today: 0,
+  goal: 10,
+  visitedPoints: new Set(),
+  profile: { name:"同学", sid:"", major:"数据科学与大数据技术", email:"", phone:"", avatarImg:"" }
 };
-if(!saved.answered) save();
 
-function save(){
-  try{
-    localStorage.setItem(KEY, JSON.stringify({
-      answered:[...state.answered], correct:[...state.correct],
-      weekly:state.weekly, streak:state.streak, profile:state.profile,
-      today:state.today, goal:state.goal, date:new Date().toDateString(),
-      visitedPoints:[...state.visitedPoints]
-    }));
-  }catch(e){}
+function hydrate(d){
+  AUTH.user = d.user;
+  const p = d.profile || {}, s = d.stats || {};
+  state.profile = {
+    name: p.name || (d.user && d.user.name) || "同学",
+    sid: p.sid || (d.user && d.user.student_no) || "",
+    major: p.major || "数据科学与大数据技术",
+    email: p.email || "",
+    phone: p.phone || "",
+    avatarImg: p.avatar_url ? API_BASE + p.avatar_url : ""
+  };
+  state.answered = new Set(d.answered || []);
+  state.correct = new Set(d.correct || []);
+  state.visitedPoints = new Set(d.visited_points || []);
+  state.weekly = s.weekly || [0,0,0,0,0,0,0];
+  state.streak = s.streak || 0;
+  state.today = s.today || 0;
+  state.goal = s.goal || 10;
+  updateTopAvatar();
+}
+function updateTopAvatar(){
+  const b = document.getElementById("topAvatar");
+  if(!b) return;
+  if(state.profile.avatarImg){
+    b.innerHTML = `<img src="${state.profile.avatarImg}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`;
+  } else {
+    b.textContent = initials();
+  }
+}
+function showGate(){
+  const g = document.getElementById("authGate");
+  if(g) g.classList.remove("hide");
 }
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
 function norm(s){return String(s||"").replace(/\s+/g,"").toLowerCase();}
@@ -1132,8 +1208,8 @@ function toggleTreeLabelNames(){
 function openTreeLeaf(id){
   hideTreeTip();
   state.treeQuery=""; state.treeFilter="all"; state.treePoint=id;
-  if(state.visitedPoints) state.visitedPoints.add(id);
-  save(); render();
+  visitPoint(id);
+  render();
   setTimeout(()=>{
     const el=document.getElementById("treePoint-"+id);
     if(el) el.scrollIntoView({behavior:"smooth",block:"center"});
@@ -1214,19 +1290,19 @@ function treeSearch(v){
 function setTreeFilter(v){ state.treeFilter=v; state.treePoint=null; render(); }
 function openTreePoint(id){
   state.treePoint=state.treePoint===id?null:id;
-  if(state.visitedPoints){ state.visitedPoints.add(id); save(); }
+  visitPoint(id);
   render();
 }
 function closeTreePoint(){ state.treePoint=null; render(); }
 function startPoint(id){
   const p=POINT_MAP[id]; const qs=p?pointQuestions(p):[];
   if(!qs.length){ toast("该知识点题库暂未覆盖"); return; }
-  if(state.visitedPoints){ state.visitedPoints.add(id); save(); }
+  visitPoint(id);
   startQuiz('practice',0,'课程同步',null,id);
 }
 function showPointOnTree(id){
   if(!POINT_MAP[id]){ toast("该题暂未关联知识树"); return; }
-  state.tab="tree"; state.screen="tab"; state.treePoint=id; state.visitedPoints.add(id); save(); render(); window.scrollTo({top:0,behavior:"smooth"});
+  state.tab="tree"; state.screen="tab"; state.treePoint=id; visitPoint(id); render(); window.scrollTo({top:0,behavior:"smooth"});
 }
 
 /* ---------- Mermaid knowledge graph: isolated view, read-only ---------- */
@@ -1447,7 +1523,20 @@ function record(q,ok){
     const d=new Date().getDay(); state.weekly[(d+6)%7]=Math.min(20,(state.weekly[(d+6)%7]||0)+1);
   }
   if(ok) state.correct.add(q.id);
-  save();
+  syncAnswer(q.id, ok);
+}
+function syncAnswer(qid, ok){
+  apiJson("/api/progress/answer","POST",{question_id:qid,correct:!!ok}).then(d=>{
+    if(d.stats){
+      state.today = d.stats.today; state.streak = d.stats.streak;
+      state.weekly = d.stats.weekly; state.goal = d.stats.goal;
+    }
+  }).catch(()=>{});
+}
+function visitPoint(id){
+  if(!id || state.visitedPoints.has(id)) return;
+  state.visitedPoints.add(id);
+  apiJson("/api/progress/visit","POST",{point_id:id}).catch(()=>{});
 }
 function renderQuiz(){
   const q=quiz.list[quiz.idx];
@@ -1563,7 +1652,7 @@ function renderProfile(){
     <div class="section-head"><h2>账号安全</h2></div>
     <div class="formgrid">
       <div class="field"><label>当前密码</label><input type="password" id="pwd0" placeholder="当前密码"></div>
-      <div class="field"><label>新密码</label><input type="password" id="pwd1" placeholder="至少 6 位"></div>
+      <div class="field"><label>新密码</label><input type="password" id="pwd1" placeholder="至少 8 位"></div>
       <div class="field"><label>确认新密码</label><input type="password" id="pwd2" placeholder="再次输入"></div>
     </div>
     <div class="actions"><button class="btn" onclick="changePwd()">修改密码</button><button class="btn danger" onclick="logout()">退出登录</button></div>
@@ -1574,52 +1663,124 @@ function renderProfile(){
     <div class="dataActions"><button class="btn" onclick="exportData()">导出学习记录</button><button class="btn danger" onclick="resetLearning()">清空学习记录</button></div>
   </section>`;
 }
-function saveProfile(){
+async function saveProfile(){
   const name=document.getElementById("pName").value.trim()||"同学";
   const email=document.getElementById("pEmail").value.trim();
   const phone=document.getElementById("pPhone").value.trim();
   if(email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){toast("邮箱格式不正确");return;}
   if(phone && !/^\d{6,15}$/.test(phone.replace(/[\s-]/g,""))){toast("联系方式格式不正确");return;}
-  state.profile.name=name; state.profile.email=email; state.profile.phone=phone;
-  save(); render(); toast("资料已保存");
+  try{
+    const d=await apiJson("/api/profile","PUT",{name,email,phone});
+    hydrate(d); render(); toast("资料已保存");
+  }catch(e){toast(e.message||"保存失败");}
 }
-function saveGoal(){
+async function saveGoal(){
   const n=Number(document.getElementById("goalInput").value);
   if(!n||n<1||n>50){toast("每日目标请填 1—50");return;}
-  state.goal=Math.round(n); save(); render(); toast("目标已保存");
+  try{
+    const d=await apiJson("/api/preferences","PUT",{goal:Math.round(n)});
+    hydrate(d); render(); toast("目标已保存");
+  }catch(e){toast(e.message||"保存失败");}
 }
 function uploadAvatar(input){
   const f=input.files&&input.files[0]; if(!f) return;
   if(f.size>1024*1024){toast("头像请小于 1MB");return;}
   const r=new FileReader();
-  r.onload=()=>{state.profile.avatarImg=r.result; save(); render(); toast("头像已更新");};
+  r.onload=async ()=>{
+    try{
+      const d=await apiJson("/api/profile/avatar","POST",{image:r.result});
+      state.profile.avatarImg=API_BASE+d.avatar_url;
+      updateTopAvatar(); render(); toast("头像已更新");
+    }catch(e){toast(e.message||"头像上传失败");}
+  };
   r.readAsDataURL(f);
 }
-function changePwd(){
+async function changePwd(){
   const old=document.getElementById("pwd0").value;
   const a=document.getElementById("pwd1").value, b=document.getElementById("pwd2").value;
   if(!old){toast("请输入当前密码");return;}
-  if(a.length<6){toast("新密码至少 6 位");return;}
+  if(a.length<8){toast("新密码至少 8 位");return;}
   if(a!==b){toast("两次新密码不一致");return;}
-  toast("密码已修改（演示）");
+  try{
+    await apiJson("/api/change-password","POST",{old_password:old,new_password:a});
+    toast("密码已修改");
+    ["pwd0","pwd1","pwd2"].forEach(id=>{const el=document.getElementById(id); if(el) el.value="";});
+  }catch(e){toast(e.message||"修改失败");}
 }
-function logout(){
+async function logout(){
   if(!confirm("确定退出当前账号？")) return;
-  toast("已退出（演示）");
+  try{ await api("/api/logout","POST",{}); }catch(e){}
+  location.reload();
 }
 function exportData(){
-  const data={profile:state.profile,answered:[...state.answered],correct:[...state.correct],goal:state.goal,today:state.today};
+  const p=state.profile;
+  const data={profile:{name:p.name,sid:p.sid,major:p.major,email:p.email,phone:p.phone},
+    answered:[...state.answered],correct:[...state.correct],goal:state.goal,today:state.today,
+    streak:state.streak,weekly:state.weekly};
   const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="数海探真-学习记录.json"; a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   toast("学习记录已导出");
 }
-function resetLearning(){
-  if(!confirm("清空本机的答题记录、学习进度和今日目标？此操作不可撤销。")) return;
-  state.answered.clear(); state.correct.clear(); state.weekly=[0,0,0,0,0,0,0]; state.today=0; save(); render(); toast("学习记录已清空");
+async function resetLearning(){
+  if(!confirm("清空云端的答题记录、学习进度和今日目标？此操作不可撤销。")) return;
+  try{
+    await apiJson("/api/progress","DELETE");
+    state.answered.clear(); state.correct.clear(); state.visitedPoints.clear();
+    state.weekly=[0,0,0,0,0,0,0]; state.today=0; state.streak=0;
+    render(); toast("学习记录已清空");
+  }catch(e){toast(e.message||"清空失败");}
 }
 
-render();
+/* ---------- auth ---------- */
+let pendingPwd="";
+async function doLogin(){
+  const sid=document.getElementById("gateSid").value.trim();
+  const pwd=document.getElementById("gatePwd").value;
+  const err=document.getElementById("gateErr"); err.textContent="";
+  const btn=document.getElementById("gateBtn");
+  if(!sid||!pwd){err.textContent="请输入学号和密码";return;}
+  btn.disabled=true; btn.textContent="登录中…";
+  try{
+    const d=await apiJson("/api/login","POST",{student_no:sid,password:pwd});
+    if(d.must_change_password){
+      pendingPwd=pwd;
+      document.getElementById("gateStep1").classList.add("gHidden");
+      document.getElementById("gateStep2").classList.remove("gHidden");
+      return;
+    }
+    await enterApp();
+  }catch(e){ err.textContent=e.message||"登录失败"; }
+  finally{ btn.disabled=false; btn.textContent="登录"; }
+}
+async function doFirstPwd(){
+  const a=document.getElementById("gateNewPwd").value;
+  const b=document.getElementById("gateNewPwd2").value;
+  const err=document.getElementById("gateErr2"); err.textContent="";
+  if(a.length<8){err.textContent="新密码至少 8 位";return;}
+  if(a!==b){err.textContent="两次密码不一致";return;}
+  try{
+    await apiJson("/api/change-password","POST",{old_password:pendingPwd,new_password:a});
+    await enterApp();
+  }catch(e){ err.textContent=e.message||"修改失败"; }
+}
+async function enterApp(){
+  const d=await apiJson("/api/profile");
+  hydrate(d);
+  document.getElementById("gateSid").value="";
+  document.getElementById("gatePwd").value="";
+  document.getElementById("authGate").classList.add("hide");
+  render();
+}
+async function boot(){
+  try{
+    await apiJson("/api/me");
+    await enterApp();
+  }catch(e){
+    showGate();
+  }
+}
+boot();
 </script>
 </body>
 </html>
