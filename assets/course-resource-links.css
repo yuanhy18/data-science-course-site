@@ -1,0 +1,92 @@
+.course-resource-links {
+  margin: 12px 0 18px;
+  padding: 14px;
+  border: 1px solid rgba(38, 67, 83, 0.18);
+  background: rgba(248, 251, 251, 0.86);
+}
+
+.course-resource-links__heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.course-resource-links__heading span {
+  color: rgba(24, 38, 50, 0.5);
+  font: 700 9px/1 Arial, sans-serif;
+  letter-spacing: 0.18em;
+}
+
+.course-resource-links__heading strong {
+  color: #182632;
+  font: 500 14px/1.2 "Songti SC", STSong, SimSun, serif;
+}
+
+.course-resource-links__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.course-resource-card {
+  min-width: 0;
+  padding: 12px 13px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  color: #182632;
+  background: #fff;
+  border: 1px solid rgba(38, 67, 83, 0.2);
+  text-decoration: none;
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+
+.course-resource-card:hover,
+.course-resource-card:focus-visible {
+  border-color: #76539b;
+  background: #faf8fc;
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.course-resource-card__code {
+  grid-row: 1 / span 2;
+  align-self: start;
+  padding: 4px 6px;
+  color: #76539b;
+  background: rgba(118, 83, 155, 0.1);
+  font: 700 9px/1 Arial, sans-serif;
+  letter-spacing: 0.08em;
+}
+
+.course-resource-card strong {
+  overflow: hidden;
+  color: #182632;
+  font: 500 16px/1.2 "Songti SC", STSong, SimSun, serif;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.course-resource-card small {
+  color: rgba(24, 38, 50, 0.62);
+  font: 400 10px/1.45 Arial, "PingFang SC", sans-serif;
+}
+
+.course-resource-links--mobile {
+  margin: 0 0 18px;
+  padding: 14px;
+}
+
+@media (max-width: 760px) {
+  .course-resource-links--desktop { display: none; }
+  .course-resource-links__grid { grid-template-columns: 1fr; }
+  .course-resource-card { padding: 13px; }
+  .course-resource-card strong { font-size: 17px; }
+  .course-resource-card small { font-size: 11px; }
+}
+
+@media (min-width: 761px) {
+  .course-resource-links--mobile { display: none; }
+}
