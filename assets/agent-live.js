@@ -11,14 +11,20 @@
   }
   API_BASE = API_BASE.replace(/\/$/, '');
 
+  var WELCOME_TEXT = '你好，我是数海探真的学习智能体。你可以问我课程概念、学习路径或项目思路。';
+  var SERVER_WELCOME_TEXT = '你好，我是AI教学助手。回复数字 1 代表直接型，回复数字 2 代表引导型，请选择：';
+
   var state = {
     user: null,
     checked: false,
     mustChange: false,
-    pendingOldPassword: ''
+    pendingOldPassword: '',
+    history: [],
+    historyLoaded: false
   };
   var pendingForm = null;
   var busy = false;
+  var historyThread = null;
 
   function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -98,6 +104,12 @@
       state.checked = true;
       updateBadge();
       syncModalWithState();
+      if (state.user && !state.mustChange) {
+        loadHistory();
+      } else {
+        state.history = [];
+        state.historyLoaded = true;
+      }
     });
   }
 
@@ -153,6 +165,143 @@
     return fetchJSON('/api/logout', { method: 'POST' }, 12000).catch(function () {});
   }
 
+  // ------------------------------------------------------------------ 对话历史
+  // 历史问答已按 user_id 存在后端；登录后拉取并渲染到当前对话窗口。
+  function cleanHistoryText(message) {
+    var text = String(message.content == null ? '' : message.content);
+    if (message.role === 'user') {
+      // 后端保存的是带智能体身份前缀的原文，展示时还原为学生输入。
+      text = text.replace(/^【当前身份】[\s\S]*?【学生问题】\s*/, '');
+    }
+    return text;
+  }
+
+  function loadHistory() {
+    if (!state.user) {
+      state.history = [];
+      state.historyLoaded = true;
+      return Promise.resolve([]);
+    }
+    return fetchJSON('/api/session', { method: 'GET' }, 15000).then(function (resp) {
+      if (resp.status === 401) {
+        state.user = null;
+        updateBadge();
+        state.history = [];
+        state.historyLoaded = true;
+        return [];
+      }
+      if (!resp.ok) return null;
+      return resp.json().then(function (data) {
+        var messages = (data.messages || []).filter(function (item) {
+          if (!item || !item.content) return false;
+          if (item.role !== 'user' && item.role !== 'assistant') return false;
+          return item.content.indexOf(SERVER_WELCOME_TEXT) !== 0;
+        }).map(function (item) {
+          return {
+            from: item.role === 'user' ? 'user' : 'agent',
+            text: cleanHistoryText(item)
+          };
+        });
+        state.history = messages;
+        return messages;
+      });
+    }, function () {
+      return null;
+    }).then(function (result) {
+      if (result !== null) state.historyLoaded = true;
+      syncHistory();
+      return result;
+    });
+  }
+
+  function historySignature() {
+    return state.history.map(function (item) {
+      return item.from + '\u0001' + item.text;
+    }).join('\u0002');
+  }
+
+  function setThreadMessages(messages) {
+    if (typeof window.__slaSetThread !== 'function') return false;
+    window.__slaSetThread([{ from: 'agent', text: WELCOME_TEXT }].concat(messages));
+    return true;
+  }
+
+  // React 每次渲染都可能替换对话节点，用 data 标记判断历史是否已写入。
+  function syncHistory() {
+    var thread = document.querySelector('.experience--agent .chat-thread');
+    if (!thread || typeof window.__slaSetThread !== 'function') return;
+    // 对话组件重新挂载时先向账号拉取最新记录，避免展示旧的内存快照。
+    if (thread !== historyThread) {
+      historyThread = thread;
+      if (state.user && !state.mustChange) {
+        state.historyLoaded = false;
+        loadHistory();
+        return;
+      }
+    }
+    if (!state.historyLoaded) return;
+    var signature = historySignature();
+    if (thread.getAttribute('data-sla-history') === signature) return;
+    if (setThreadMessages(state.history)) {
+      thread.setAttribute('data-sla-history', signature);
+    }
+  }
+
+  function resetThreadView() {
+    var thread = document.querySelector('.experience--agent .chat-thread');
+    if (setThreadMessages([]) && thread) {
+      thread.setAttribute('data-sla-history', '');
+    }
+  }
+
+  function clearConversation() {
+    if (!state.user) {
+      state.history = [];
+      state.historyLoaded = true;
+      resetThreadView();
+      openModal('login');
+      return;
+    }
+    if (busy) return;
+    if (typeof window.confirm === 'function' &&
+        !window.confirm('确定要清除当前账号的对话记录吗？清除后无法恢复。')) {
+      return;
+    }
+    busy = true;
+    var button = document.querySelector('.experience--agent .sla-clear');
+    if (button) {
+      button.disabled = true;
+      button.textContent = '清除中…';
+    }
+    fetchJSON('/api/reset-session', { method: 'POST' }, 15000).then(function (resp) {
+      if (resp.status === 401) {
+        state.user = null;
+        updateBadge();
+        throw new Error('登录状态已失效，请重新登录后再清除。');
+      }
+      if (!resp.ok) {
+        return readError(resp, '清除失败，请稍后再试').then(function (message) {
+          throw new Error(message);
+        });
+      }
+      state.history = [];
+      state.historyLoaded = true;
+      resetThreadView();
+    }, function () {
+      throw new Error('无法连接服务器，对话记录未清除。');
+    }).catch(function (error) {
+      if (typeof window.alert === 'function') {
+        window.alert(error && error.message ? error.message : '清除失败，请稍后再试。');
+      }
+    }).then(function () {
+      busy = false;
+      if (button) {
+        button.disabled = false;
+        button.textContent = '清除对话';
+      }
+    });
+  }
+
   function ask(text, agent) {
     if (!state.user) {
       return Promise.reject(new Error('请先登录课程账号，再向智能体提问。'));
@@ -183,6 +332,9 @@
       return readError(resp, '智能体暂时无法回答，请稍后再试').then(function (message) {
         if (resp.status === 401) {
           state.user = null;
+          state.history = [];
+          state.historyLoaded = true;
+          resetThreadView();
           updateBadge();
           openModal('login');
           throw new Error('登录状态已失效，请重新登录后再发送。');
@@ -246,7 +398,13 @@
       '.sla-note{margin:10px 0 0;font-size:10px;line-height:1.6;color:#87969e}',
       '.sla-account{margin:0 0 14px;font-size:13px;line-height:1.7;color:#24414f}',
       '.sla-account b{display:block;font-size:15px;color:#173244}',
-      '.sla-account small{color:#7a8b94;font-size:11px}'
+      '.sla-account small{color:#7a8b94;font-size:11px}',
+      '.experience--agent .chat-form .sla-clear{flex:none;margin-left:2px;padding:0 12px;line-height:1;',
+      'border:1px solid rgba(126,51,64,.35);border-radius:20px;background:rgba(255,255,255,.72);',
+      'color:#7e3340;font-size:10px;font-family:inherit;cursor:pointer;',
+      'transition:background .18s ease,color .18s ease,border-color .18s ease}',
+      '.experience--agent .chat-form .sla-clear:hover{background:#7e3340;color:#fff;border-color:#7e3340}',
+      '.experience--agent .chat-form .sla-clear:disabled{opacity:.6;cursor:default}'
     ].join('');
     document.head.appendChild(style);
   }
@@ -297,6 +455,9 @@
       logout().then(function () {
         state.user = null;
         state.mustChange = false;
+        state.history = [];
+        state.historyLoaded = true;
+        resetThreadView();
         closeModal();
         updateBadge();
       });
@@ -310,6 +471,21 @@
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && overlay.classList.contains('is-open')) closeModal();
     });
+  }
+
+  function ensureClearButton() {
+    var form = document.querySelector('.experience--agent .chat-form');
+    if (!form || form.querySelector('.sla-clear')) return;
+    var button = el('button', 'sla-clear', '清除对话');
+    button.type = 'button';
+    button.title = '清除当前账号保存的对话记录';
+    button.addEventListener('click', function (event) {
+      event.preventDefault();
+      clearConversation();
+    });
+    var submit = form.querySelector('button[type="submit"]');
+    if (submit) form.insertBefore(button, submit);
+    else form.appendChild(button);
   }
 
   function setView(name) {
@@ -408,6 +584,8 @@
         setError('change', '');
         return;
       }
+      state.historyLoaded = false;
+      loadHistory();
       closeModal();
       continuePending();
     });
@@ -440,6 +618,8 @@
         return;
       }
       updateBadge();
+      state.historyLoaded = false;
+      loadHistory();
       closeModal();
       continuePending();
     });
@@ -499,6 +679,8 @@
       pendingFrame = false;
       updateBadge();
       updateModeHint();
+      ensureClearButton();
+      syncHistory();
       watchThread();
     });
   }
