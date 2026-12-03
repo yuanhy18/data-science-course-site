@@ -406,15 +406,22 @@
       '.sla-account{margin:0 0 14px;font-size:13px;line-height:1.7;color:#24414f}',
       '.sla-account b{display:block;font-size:15px;color:#173244}',
       '.sla-account small{color:#7a8b94;font-size:11px}',
-      '.experience--agent .chat-form .sla-stats{flex:none;margin-left:2px;padding:0 9px;line-height:24px;',
-      'border:1px solid rgba(31,55,69,.16);border-radius:20px;background:rgba(255,255,255,.6);',
-      'color:#5c707c;font-size:9px;white-space:nowrap;font-family:inherit}',
+      '.experience--agent .chat-form .sla-stats{flex:none;margin-left:4px;padding:0 10px;line-height:22px;',
+      'border:1px solid rgba(238,232,220,.2);border-radius:11px;background:rgba(238,232,220,.08);',
+      'color:rgba(242,235,224,.85);font-size:11px;font-weight:500;letter-spacing:.02em;',
+      'font-variant-numeric:tabular-nums;white-space:nowrap;font-family:inherit}',
       '.experience--agent .chat-form .sla-clear{flex:none;margin-left:2px;padding:0 12px;line-height:1;',
       'border:1px solid rgba(126,51,64,.35);border-radius:20px;background:rgba(255,255,255,.72);',
       'color:#7e3340;font-size:10px;font-family:inherit;cursor:pointer;',
       'transition:background .18s ease,color .18s ease,border-color .18s ease}',
       '.experience--agent .chat-form .sla-clear:hover{background:#7e3340;color:#fff;border-color:#7e3340}',
-      '.experience--agent .chat-form .sla-clear:disabled{opacity:.6;cursor:default}'
+      '.experience--agent .chat-form .sla-clear:disabled{opacity:.6;cursor:default}',
+      '.experience--agent .agent-character-layer{filter:none}',
+      '.experience--agent .agent-character-layer::after{content:"";position:absolute;left:14%;right:14%;bottom:0;height:18px;z-index:-1;',
+      'border-radius:50%;pointer-events:none;',
+      'background:radial-gradient(50% 50% at 50% 50%,rgba(69,87,97,.24),rgba(69,87,97,0) 72%)}',
+      '.experience--agent .agent-character-layer img{will-change:transform;backface-visibility:hidden}',
+      '@media (max-width:760px){.experience--agent .chat-form .sla-stats{font-size:10px;padding:0 8px;line-height:20px}}'
     ].join('');
     document.head.appendChild(style);
   }
@@ -717,10 +724,38 @@
     });
   }
 
+  var CHARACTER_IMAGES = [
+    'agent-explorer-fox-transparent-v2.webp',
+    'agent-data-hamster-transparent-v2.webp',
+    'agent-analysis-chameleon-transparent-v2.webp',
+    'agent-knowledge-owl-transparent-v2.webp'
+  ];
+  var charactersPreloaded = false;
+  function preloadCharacters() {
+    if (charactersPreloaded) return;
+    charactersPreloaded = true;
+    CHARACTER_IMAGES.forEach(function (name, index) {
+      setTimeout(function () {
+        var img = new Image();
+        img.decoding = 'async';
+        img.src = './assets/portal/' + name;
+        if (img.decode) img.decode().catch(function () {});
+      }, index * 180);
+    });
+  }
+  function scheduleCharacterPreload() {
+    if ('requestIdleCallback' in window) {
+      window.requestIdleCallback(preloadCharacters, { timeout: 2000 });
+    } else {
+      setTimeout(preloadCharacters, 1200);
+    }
+  }
+
   function init() {
     ensureStyle();
     refreshMe();
     scheduleSync();
+    scheduleCharacterPreload();
     new MutationObserver(scheduleSync).observe(document.documentElement, {
       childList: true,
       subtree: true
