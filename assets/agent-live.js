@@ -20,7 +20,8 @@
     mustChange: false,
     pendingOldPassword: '',
     history: [],
-    historyLoaded: false
+    historyLoaded: false,
+    stats: null
   };
   var pendingForm = null;
   var busy = false;
@@ -203,6 +204,8 @@
           };
         });
         state.history = messages;
+        if (data.stats) state.stats = data.stats;
+        updateStats();
         return messages;
       });
     }, function () {
@@ -326,6 +329,10 @@
     }, 90000).then(function (resp) {
       if (resp.ok) {
         return resp.json().then(function (data) {
+          if (data && data.stats) {
+            state.stats = data.stats;
+            updateStats();
+          }
           return data && data.answer ? data.answer : '（智能体没有返回内容，请换个问法再试。）';
         });
       }
@@ -399,6 +406,9 @@
       '.sla-account{margin:0 0 14px;font-size:13px;line-height:1.7;color:#24414f}',
       '.sla-account b{display:block;font-size:15px;color:#173244}',
       '.sla-account small{color:#7a8b94;font-size:11px}',
+      '.experience--agent .chat-form .sla-stats{flex:none;margin-left:2px;padding:0 9px;line-height:24px;',
+      'border:1px solid rgba(31,55,69,.16);border-radius:20px;background:rgba(255,255,255,.6);',
+      'color:#5c707c;font-size:9px;white-space:nowrap;font-family:inherit}',
       '.experience--agent .chat-form .sla-clear{flex:none;margin-left:2px;padding:0 12px;line-height:1;',
       'border:1px solid rgba(126,51,64,.35);border-radius:20px;background:rgba(255,255,255,.72);',
       'color:#7e3340;font-size:10px;font-family:inherit;cursor:pointer;',
@@ -473,19 +483,40 @@
     });
   }
 
+  function updateStats() {
+    var node = document.querySelector('.experience--agent .chat-form .sla-stats');
+    if (!node) return;
+    if (!state.user || !state.stats) {
+      node.hidden = true;
+      return;
+    }
+    node.hidden = false;
+    node.textContent = '今日 ' + state.stats.today + '/' + (state.stats.limit || 100) + ' 次';
+    node.title = '每日 ' + (state.stats.limit || 100) + ' 次 · 本账号累计提问 ' + state.stats.total + ' 次（含已清除的历史对话）';
+  }
+
   function ensureClearButton() {
     var form = document.querySelector('.experience--agent .chat-form');
-    if (!form || form.querySelector('.sla-clear')) return;
-    var button = el('button', 'sla-clear', '清除对话');
-    button.type = 'button';
-    button.title = '清除当前账号保存的对话记录';
-    button.addEventListener('click', function (event) {
-      event.preventDefault();
-      clearConversation();
-    });
+    if (!form) return;
     var submit = form.querySelector('button[type="submit"]');
-    if (submit) form.insertBefore(button, submit);
-    else form.appendChild(button);
+    if (!form.querySelector('.sla-stats')) {
+      var stats = el('span', 'sla-stats');
+      stats.hidden = true;
+      if (submit) form.insertBefore(stats, submit);
+      else form.appendChild(stats);
+    }
+    if (!form.querySelector('.sla-clear')) {
+      var button = el('button', 'sla-clear', '清除对话');
+      button.type = 'button';
+      button.title = '清除当前账号保存的对话记录';
+      button.addEventListener('click', function (event) {
+        event.preventDefault();
+        clearConversation();
+      });
+      if (submit) form.insertBefore(button, submit);
+      else form.appendChild(button);
+    }
+    updateStats();
   }
 
   function setView(name) {
@@ -680,6 +711,7 @@
       updateBadge();
       updateModeHint();
       ensureClearButton();
+      updateStats();
       syncHistory();
       watchThread();
     });
